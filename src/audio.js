@@ -1,8 +1,10 @@
 // Tiny synthesised soundscape: no audio files needed.
 export function createAudio() {
   let ctx = null, master, windGain, grindGain, windFilter;
+  let wanted = false; // should sound be playing (in a game, tab visible)?
 
   function init() {
+    wanted = true;
     if (ctx) return ctx.resume();
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
@@ -41,7 +43,7 @@ export function createAudio() {
   }
 
   function update({ speed = 0, grinding = false }) {
-    if (!ctx) return;
+    if (!ctx || ctx.state !== 'running') return;
     const t = ctx.currentTime;
     windGain.gain.setTargetAtTime(0.05 + Math.min(1, speed / 25) * 0.12, t, 0.2);
     windFilter.frequency.setTargetAtTime(300 + speed * 25, t, 0.2);
@@ -66,9 +68,20 @@ export function createAudio() {
     });
   }
 
+  /** Fade everything out and pause the audio device (back in the lobby, or the tab is hidden). */
+  function silence() {
+    wanted = false;
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    windGain.gain.setTargetAtTime(0, t, 0.05);
+    grindGain.gain.setTargetAtTime(0, t, 0.02);
+    setTimeout(() => { if (!wanted) ctx.suspend(); }, 300); // after the fade, unless a game started meanwhile
+  }
+
   return {
     init,
     update,
+    silence,
     cut: () => tone([523, 659, 784, 1046], { dur: 0.18 }),
     lost: () => tone([420], { type: 'sawtooth', dur: 0.6, vol: 0.15, glide: 0.3 }),
     otherCut: () => tone([330, 247], { dur: 0.12, vol: 0.08 }),

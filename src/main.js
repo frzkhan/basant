@@ -84,7 +84,7 @@ function setMode(next) {
   $('end').hidden = true;
   hud.reset();
   markers.hideAll();
-  if (next === 'lobby') { useTheme('lahore'); lobby.show(); }
+  if (next === 'lobby') { audio.silence(); useTheme('lahore'); lobby.show(); }
   else lobby.hide();
 }
 
@@ -126,6 +126,12 @@ function leave() {
   world = null;
   setMode('lobby');
 }
+
+// No sound from a background tab; it comes back with the game when you return.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) audio.silence();
+  else if (mode !== 'lobby') audio.init();
+});
 
 const lobby = createLobby({ httpBase, onPractice: startPractice, onJoin: joinOnline });
 $('again').addEventListener('click', () => { if (mode === 'practice') startPractice(); });
