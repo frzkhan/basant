@@ -1,0 +1,18 @@
+# Render blueprint for the Basant game server (free plan, Singapore: next to the Supabase database).
+# Render dashboard -> New -> Blueprint -> pick this repo. It asks for the two secret values below.
+services:
+  - type: web
+    name: basant-server
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: DATABASE_URL # Supabase session pooler URL, same as in your local .env
+        sync: false
+      - key: ALLOWED_ORIGINS # your website, e.g. https://basant.example.com (comma-separate several)
+        sync: false

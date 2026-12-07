@@ -1,0 +1,8 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "basant", "runtimeExecutable": "npx", "runtimeArgs": ["vite", "--port", "5173", "--strictPort", "--host"], "port": 5173 },
+    { "name": "basant-server", "runtimeExecutable": "npm", "runtimeArgs": ["run", "server"], "port": 2567 },
+    { "name": "prod-preview", "runtimeExecutable": "npx", "runtimeArgs": ["vite", "preview", "--port", "4173", "--strictPort"], "port": 4173 }
+  ]
+}

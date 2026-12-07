@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#4f8fd6" />
+    <title>Basant</title>
+  </head>
+  <body>
+    <div id="app"></div>
+
+    <div id="hud">
+      <div class="hud-left">
+        <div id="lives" aria-label="Kites left"></div>
+        <div class="score-box"><span class="label">Score</span><span id="score">0</span></div>
+        <div class="netbar"><button id="leave" type="button" aria-label="Leave">✕</button><span id="netinfo"></span><span id="ping"></span></div>
+      </div>
+      <div id="timer">5:00</div>
+      <ol id="board"></ol>
+    </div>
+
+    <div id="pech" hidden><span class="pech-title">PECH</span><span id="pech-move">PULL!</span></div>
+    <div id="banner" class="banner"></div>
+
+    <div id="meters">
+      <div class="meter">
+        <span class="label">Line</span>
+        <div class="bar"><div id="health-fill" class="fill health"></div></div>
+      </div>
+      <div class="meter">
+        <span class="label">Spool</span>
+        <div class="bar"><div id="spool-fill" class="fill spool"></div></div>
+        <span id="spool-text" class="value">70 m</span>
+      </div>
+      <div id="status" hidden></div>
+    </div>
+
+    <div id="touch-controls" hidden>
+      <div id="joy" aria-label="Steer"><div id="joy-knob"></div></div>
+      <div class="buttons">
+        <button id="btn-release" type="button">RELEASE</button>
+        <button id="btn-pull" type="button">PULL</button>
+      </div>
+    </div>
+
+    <div id="start" class="overlay">
+      <div class="card lobby">
+        <h1>Basant</h1>
+        <p class="tagline">Kite fighting across Pakistan</p>
+
+        <label class="nick-row">
+          <span>Nickname</span>
+          <input id="nick" type="text" maxlength="16" autocomplete="nickname" placeholder="Your name in the sky" enterkeyhint="go" />
+        </label>
+
+        <div class="lobby-actions">
+          <button id="quick" class="primary" type="button">Quick join</button>
+          <button id="practice" class="secondary" type="button">Practice vs bots</button>
+        </div>
+        <p id="lobby-msg" class="lobby-msg" hidden></p>
+
+        <h3>Locations</h3>
+        <p id="offline" class="offline" hidden>The game server isn't reachable right now. You can still practise against bots.</p>
+        <div id="locations" class="locations"></div>
+
+        <h3>Leaderboard</h3>
+        <div class="board-tabs">
+          <button type="button" class="tab active" data-period="week">This week</button>
+          <button type="button" class="tab" data-period="all">All time</button>
+          <select id="board-loc" aria-label="Location"><option value="">All locations</option></select>
+        </div>
+        <ol id="leaderboard" class="leaderboard"></ol>
+
+        <details class="howto-box">
+          <summary>How to play</summary>
+          <ul class="howto">
+            <li><b>Steer</b> to point your kite's nose, then <b>pull</b> to dart that way. Hands off, it settles nose-up.</li>
+            <li>Pulling also reels line in; <b>release</b> lets line out and sends the kite away. A slack line makes the kite wander.</li>
+            <li><b>Cross another line</b> to start a pech. Pull if your kite is higher, release if it's lower. Watch the hint.</li>
+            <li>Cut kites drift down: touch them with your line to loot them. Win rounds to climb the leaderboard.</li>
+          </ul>
+          <div class="keys desktop-only">
+            <span><kbd>Space</kbd> / <kbd>W</kbd> / left mouse: pull</span>
+            <span><kbd>A</kbd> <kbd>D</kbd> / arrows: turn the nose</span>
+            <span><kbd>Shift</kbd> / <kbd>S</kbd> / right mouse: release</span>
+          </div>
+          <div class="keys touch-only">
+            <span>Left thumb: steer</span><span>Right thumb: PULL and RELEASE</span>
+          </div>
+        </details>
+      </div>
+    </div>
+
+    <div id="end" class="overlay" hidden>
+      <div class="card">
+        <h2 id="end-title">Round over</h2>
+        <p id="end-sub" class="end-sub"></p>
+        <ol id="results"></ol>
+        <p id="end-next" class="end-next"></p>
+        <div class="lobby-actions">
+          <button id="again" class="primary" type="button">Play again</button>
+          <button id="end-leave" class="secondary" type="button">Back to lobby</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
