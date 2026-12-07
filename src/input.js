@@ -8,7 +8,11 @@ export function createInput() {
   const RELEASE_KEYS = ['ShiftLeft', 'ShiftRight', 'KeyS', 'ArrowDown'];
   const GAME_KEYS = new Set([...TUG_KEYS, ...RELEASE_KEYS, 'KeyA', 'KeyD', 'ArrowLeft', 'ArrowRight']);
 
+  // Typing in a text box (the nickname) is typing, not flying.
+  const typing = (e) => e.target instanceof HTMLElement && (e.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName));
+
   addEventListener('keydown', (e) => {
+    if (typing(e)) return;
     if (GAME_KEYS.has(e.code)) e.preventDefault();
     keys.add(e.code);
   });
