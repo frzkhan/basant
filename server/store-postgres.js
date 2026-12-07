@@ -76,9 +76,10 @@ export async function openPostgresStore(url, { log = () => {}, ca, perQuery = fa
     let chain = Promise.resolve();
     const run = async (sql, params) => {
       const client = new pg.Client({ connectionString: url, ssl });
-      client.on('error', (err) => log(`database connection error: ${err.message}`));
+      let done = false; // closing the connection after the query is normal, not an error
+      client.on('error', (err) => { if (!done) log(`database connection error: ${err.message}`); });
       await client.connect();
-      try { return await client.query(sql, params); } finally { client.end().catch(() => {}); }
+      try { return await client.query(sql, params); } finally { done = true; client.end().catch(() => {}); }
     };
     pool = {
       query: (sql, params) => {
