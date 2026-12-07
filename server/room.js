@@ -8,7 +8,8 @@ import {
 
 const BOT_NAMES = ['Bilal', 'Noor', 'Sheru', 'Pari', 'Kaka', 'Guddu', 'Rani', 'Chotu', 'Zoya', 'Munna', 'Tara', 'Raju'];
 const NEUTRAL = { tug: false, release: false, steer: 0 };
-const MAX_QUEUE = 8; // inputs buffered per player (~130 ms); older ones are dropped
+const MAX_QUEUE = 16; // inputs buffered per player (~270 ms); older ones are dropped
+const MAX_BATCH = 16; // inputs per message (clients send 3 at a time)
 
 export class LocationRoom {
   /**
@@ -82,6 +83,12 @@ export class LocationRoom {
     c.lastInputAt = Date.now();
     c.queue.push({ seq, input: decodeInput(bits, steer) });
     if (c.queue.length > MAX_QUEUE) c.queue.splice(0, c.queue.length - MAX_QUEUE);
+  }
+
+  /** Several inputs in one message: [[seq, bits, steer], ...]. Cuts messages per player from 60/s to 20/s. */
+  inputBatch(playerId, batch) {
+    if (!Array.isArray(batch) || batch.length > MAX_BATCH) return;
+    for (const e of batch) if (Array.isArray(e)) this.input(playerId, e[0], e[1] | 0, e[2]);
   }
 
   update(dt) {

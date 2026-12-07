@@ -3,10 +3,12 @@
 // Security: the tables live in their own `basant` schema with row-level security on and no policies,
 // and Supabase's public roles (anon, authenticated) get no access. So Supabase's auto-generated web API
 // can't read or write them; only this server, connecting with the database password, can.
+//
+// Runs both in Node (server/index.js, a connection pool) and in the Cloudflare Worker (worker/, a fresh
+// connection per query, which is how Workers and Hyperdrive expect it). So no node:fs or process.env here.
 import pg from 'pg';
-import { readFileSync } from 'node:fs';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { weekStart } from './store-sqlite.js';
+import { weekStart } from './week.js';
 
 const hashToken = (t) => createHash('sha256').update(t).digest('hex');
 const validToken = (t) => typeof t === 'string' && t.length >= 32 && t.length <= 128;
@@ -48,21 +50,51 @@ BEGIN
 END $$;
 `;
 
-function sslOptions(url) {
-  const host = new URL(url).hostname;
-  if (['localhost', '127.0.0.1', '::1'].includes(host)) return false;
-  // Supabase signs its database certificates with its own CA. With DATABASE_SSL_CA pointing at that
-  // certificate (Database settings -> SSL), the server's identity is verified; without it the connection
-  // is still encrypted but not verified.
-  const ca = process.env.DATABASE_SSL_CA;
-  return ca ? { ca: readFileSync(ca, 'utf8'), rejectUnauthorized: true } : { rejectUnauthorized: false };
+const isLocal = (url) => ['localhost', '127.0.0.1', '[::1]', '::1'].includes(new URL(url).hostname);
+
+/**
+ * Supabase signs its database certificates with its own CA. With `ca` (the PEM text of that certificate,
+ * from Database settings -> SSL) the server's identity is verified; without it the connection is still
+ * encrypted but not verified.
+ */
+export function sslOptions(url, ca) {
+  if (isLocal(url)) return false;
+  return ca ? { ca, rejectUnauthorized: true } : { rejectUnauthorized: false };
 }
 
-export async function openPostgresStore(url, { log = () => {} } = {}) {
-  const pool = new pg.Pool({ connectionString: url, ssl: sslOptions(url), max: 5, idleTimeoutMillis: 30000 });
-  pool.on('error', (err) => log(`database connection error: ${err.message}`)); // never crash the game
-  if (!process.env.DATABASE_SSL_CA && sslOptions(url)) log('database: encrypted, certificate not verified (set DATABASE_SSL_CA to verify)');
-  await pool.query(SCHEMA);
+/**
+ * @param {string} url
+ * @param {{ log?: Function, ca?: string, perQuery?: boolean, setupSchema?: boolean, ssl?: any }} opts
+ *   perQuery: open a connection for each query and close it after (Cloudflare Workers).
+ *   serialize: with perQuery, run one query at a time (a Durable Object: stays under Workers' 6 open connections).
+ *   setupSchema: create the tables if they're missing (Node does this at startup; the Worker doesn't).
+ */
+export async function openPostgresStore(url, { log = () => {}, ca, perQuery = false, serialize = false, setupSchema = true, ssl } = {}) {
+  ssl ??= sslOptions(url, ca);
+  let pool;
+  if (perQuery) {
+    let chain = Promise.resolve();
+    const run = async (sql, params) => {
+      const client = new pg.Client({ connectionString: url, ssl });
+      client.on('error', (err) => log(`database connection error: ${err.message}`));
+      await client.connect();
+      try { return await client.query(sql, params); } finally { client.end().catch(() => {}); }
+    };
+    pool = {
+      query: (sql, params) => {
+        if (!serialize) return run(sql, params);
+        const p = chain.then(() => run(sql, params));
+        chain = p.catch(() => {});
+        return p;
+      },
+      end: async () => {},
+    };
+  } else {
+    pool = new pg.Pool({ connectionString: url, ssl, max: 5, idleTimeoutMillis: 30000 });
+    pool.on('error', (err) => log(`database connection error: ${err.message}`)); // never crash the game
+    if (!ca && ssl) log('database: encrypted, certificate not verified (set DATABASE_SSL_CA to verify)');
+  }
+  if (setupSchema) await pool.query(SCHEMA);
 
   return {
     kind: 'postgres',

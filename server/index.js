@@ -162,7 +162,10 @@ wss.on('connection', (ws) => {
       return;
     }
     if (connections.get(player.id)?.ws !== ws) return; // replaced by a newer tab
-    if (msg.t === 'i') room.input(player.id, msg.s, msg.k | 0, msg.st);
+    if (msg.t === 'i') {
+      if (msg.b) room.inputBatch(player.id, msg.b);
+      else room.input(player.id, msg.s, msg.k | 0, msg.st);
+    }
     else if (msg.t === 'ping') send({ t: 'pong', c: msg.c });
   });
 

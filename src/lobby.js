@@ -187,7 +187,8 @@ export function createLobby({ httpBase, onPractice, onJoin }) {
       refreshLocations();
       refreshBoard();
       clearInterval(pollTimer);
-      pollTimer = setInterval(() => { refreshLocations(); }, 3000);
+      // Every poll is a billed request on the free hosting plan: only while the lobby is on screen.
+      pollTimer = setInterval(() => { if (!document.hidden) refreshLocations(); }, 10000);
     },
     hide() {
       clearInterval(pollTimer);

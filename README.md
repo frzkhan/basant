@@ -47,7 +47,7 @@ Production: `npm run build`, then `node server/index.js` serves the built client
   Clients only send inputs. Your own kite is predicted with the real physics (`stepKite`) and reconciled by
   replaying unacknowledged inputs; other kites are interpolated 100 ms behind.
 - **Identity**: a nickname plus a random token kept in the browser (stored hashed on the server).
-  Opening the game in a second tab moves you there. A player whose inputs stop for 1 s flies hands-off.
+  Opening the game in a second tab, or joining another location, moves you there (one seat per player). A player whose inputs stop for 1 s flies hands-off.
 - **Leaderboards**: each finished round adds a row per human; the lobby shows this week / all time, per location.
 - **Database**: Supabase (Postgres) when `DATABASE_URL` is set in `.env` (see `.env.example`), otherwise a local
   SQLite file in `data/`. Tables live in a `basant` schema with row-level security on, so Supabase's public API can't
@@ -60,27 +60,70 @@ Server env: `DATABASE_URL`, `DATABASE_SSL_CA`, `PORT`, `DB_PATH`, `ROUND_SECONDS
 `npm run nettest` starts a throwaway server and checks the multiplayer flow with headless clients;
 `npm run nettest:pg` does the same against a throwaway Postgres (PGlite).
 
-## Deploying (free)
+## Deploying on Cloudflare (free, recommended)
 
-- **Game server** on Render's free plan (Singapore). It sleeps after ~15 minutes without players; the lobby shows
-  "Waking up the game server…" while the first visitor wakes it (up to a minute).
-- **Client** (static files) on any web host, e.g. a Hostinger web plan. Hostinger web plans can't run the game
-  server itself: they don't accept incoming WebSocket connections.
-- **Database** on Supabase.
+Everything runs on Cloudflare's free Workers plan, from one address (e.g. `https://basant.<you>.workers.dev`):
 
-### 1. Game server on Render
-1. Render dashboard -> **New -> Blueprint** -> connect this GitHub repo. It reads `render.yaml`.
-2. Fill in `DATABASE_URL` (the Supabase session pooler URL from your `.env`) and `ALLOWED_ORIGINS`
-   (your site's address, e.g. `https://basant.example.com`; add `https://www.` too if you use it).
-3. Deploy, then open `https://<your-service>.onrender.com/api/health`: it should show `"storage":"postgres"`.
+- the **client** is served as static files;
+- the **lobby API** runs in a Worker (`worker/index.js`);
+- each **location** is a Durable Object (`worker/room-do.js`): one small always-on server per city, created on
+  demand near Pakistan, running the same room code as the Node server (`server/room.js`);
+- the **database** stays on Supabase, reached through Cloudflare Hyperdrive (the password is stored in
+  Cloudflare, not in this repo).
 
-### 2. Client on Hostinger
-1. Build it pointing at the Render server (the address is baked into the files):
-   ```bash
-   VITE_SERVER_URL=https://<your-service>.onrender.com npm run build
-   ```
-2. In hPanel, open the website's **File Manager** and upload the **contents** of `dist/` into its `public_html`
-   folder (or a subdomain's folder, e.g. for `basant.example.com`).
-3. Open the site: the lobby should list the six cities (after the server wakes up).
+No sleeping and no "waking up" wait.
 
-To update later: push to GitHub (Render redeploys the server by itself), and rebuild + re-upload `dist/` for client changes.
+**Free plan limits** (reset daily at 00:00 UTC, 5 am in Pakistan):
+
+| Limit | Roughly |
+|---|---|
+| Durable Object time | ~28 room-hours a day (a room only runs while someone is in it) |
+| Requests | 100,000 a day; game inputs are batched, so ~27 player-hours a day |
+
+Past a limit, joining fails until the reset. The Workers Paid plan ($5/month) lifts them if it ever gets that
+popular. To save the free allowance:
+
+- a room pauses when nobody has sent anything for 5 seconds;
+- players idle for 3 minutes go back to the lobby;
+- the lobby refreshes every 10 seconds, only while it's on screen.
+
+### One-time setup
+1. Make sure the tables exist in Supabase (safe to re-run): `npm run db:setup`
+2. Log in to Cloudflare (opens the browser; a free account is enough): `npx wrangler login`
+3. Create the database link: Cloudflare dashboard -> **Storage & Databases -> Hyperdrive -> Create**.
+   - Paste the Supabase **session pooler** connection string, the same one as in your `.env`, password included.
+     Typing it in the dashboard keeps it out of your shell history.
+   - Copy the Hyperdrive **ID** it shows.
+4. In `wrangler.jsonc`, uncomment the `"hyperdrive"` line and paste that ID. The ID isn't secret.
+
+### Deploy (and every update after)
+```bash
+npm run cf:deploy
+```
+It builds the client and uploads everything, then prints your address. Open `<address>/api/health`: it should say
+`"host":"cloudflare"`.
+
+**Your own domain:**
+- Add it in the dashboard under Workers -> basant -> Settings -> Domains & Routes. The domain must use
+  Cloudflare's DNS. For a Hostinger domain, switch its nameservers to Cloudflare's.
+- Or keep using the free `workers.dev` address.
+
+### Testing the Cloudflare version locally
+`npm run nettest:cf` runs the whole headless test suite against the Worker under `wrangler dev`, on a throwaway
+Postgres (PGlite). It never reads `.env`, so it never touches Supabase.
+
+## Deploying on Render (alternative)
+
+The Node server (`server/index.js`) also deploys to Render's free plan via `render.yaml`. Its drawbacks:
+
+- it sleeps after ~15 minutes without players;
+- the first visitor then waits up to a minute; the lobby shows "Waking up the game server…".
+
+The client can be served by the same server, or uploaded to any static host (e.g. Hostinger).
+
+1. Render dashboard -> **New -> Blueprint** -> connect this GitHub repo.
+2. Fill in `DATABASE_URL` (the Supabase session pooler URL from your `.env`) and `ALLOWED_ORIGINS` (your site's
+   address).
+3. Optional, to serve the client from another host:
+   - build it with the server's address baked in: `VITE_SERVER_URL=https://<your-service>.onrender.com npm run build`;
+   - upload the contents of `dist/` to the host, e.g. Hostinger's `public_html`.

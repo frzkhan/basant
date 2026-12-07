@@ -12,6 +12,7 @@ const INTERP_DELAY = 0.1; // seconds behind the server that other kites are draw
 const BUFFER_SECONDS = 1;
 const SNAP_ERROR = 12; // metres: beyond this, a correction snaps instead of easing
 const ERROR_DECAY = 12; // 1/s: how fast prediction corrections are eased out
+const SEND_EVERY = 3; // steps per input message: 20 messages/s instead of 60 (Cloudflare bills per message)
 
 const nowSec = () => performance.now() / 1000;
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -19,6 +20,8 @@ const lerp = (a, b, t) => a + (b - a) * t;
 export class NetClient {
   /**
    * @param {{ url: string, token: string, location: string, lag?: number, WebSocketImpl?: any }} opts
+   *   url: the server's ws:// or wss:// address (the location is added as ?location=, so the Cloudflare
+   *        Worker can route the connection to that location's room).
    *   lag: extra milliseconds of round-trip delay, for testing how prediction copes with a real network.
    */
   constructor({ url, token, location, lag = 0, WebSocketImpl = globalThis.WebSocket }) {
@@ -33,6 +36,7 @@ export class NetClient {
     this.offset = null; // server time minus local time
     this.seq = 0;
     this.pending = [];
+    this.outbox = []; // inputs not sent yet
     this.pred = null; // predicted state of your own kite
     this.predWorld = { time: 0, wind: { x: 0 } };
     this.err = { x: 0, y: 0 }; // render-only correction being eased out
@@ -45,7 +49,8 @@ export class NetClient {
 
   connect() {
     return new Promise((resolve, reject) => {
-      const ws = new this.WebSocketImpl(this.url);
+      const url = `${this.url.replace(/\/+$/, '')}/ws?location=${encodeURIComponent(this.locationId)}`;
+      const ws = new this.WebSocketImpl(url);
       this.ws = ws;
       let welcomed = false;
       ws.onopen = () => this.send({ t: 'hello', token: this.token, location: this.locationId });
@@ -156,7 +161,11 @@ export class NetClient {
   stepLocal(input, dt = CONFIG.step) {
     if (!this.latest) return;
     const seq = ++this.seq;
-    this.ws.readyState === 1 && this.send({ t: 'i', s: seq, k: encodeInput(input), st: Math.round((input.steer || 0) * 100) / 100 });
+    this.outbox.push([seq, encodeInput(input), Math.round((input.steer || 0) * 100) / 100]);
+    if (this.outbox.length >= SEND_EVERY) {
+      if (this.ws.readyState === 1) this.send({ t: 'i', b: this.outbox });
+      this.outbox = [];
+    }
     this.pending.push({ seq, input: { tug: !!input.tug, release: !!input.release && !input.tug, steer: input.steer || 0 } });
     if (this.pending.length > 240) this.pending.shift();
     if (this.pred) {

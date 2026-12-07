@@ -1,0 +1,35 @@
+// Cloudflare Workers config. Deploy steps are in README.md ("Deploying on Cloudflare").
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "basant",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // The built client (npm run build). /api and /ws go to the Worker; everything else is a static file.
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*", "/ws"]
+  },
+
+  "durable_objects": {
+    "bindings": [
+      { "name": "ROOMS", "class_name": "RoomDO" },
+      { "name": "LOBBY", "class_name": "LobbyDO" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RoomDO", "LobbyDO"] }],
+
+  // Supabase through Hyperdrive (connection pooling, and the password stays in Cloudflare, not here).
+  // Create it with `npx wrangler hyperdrive create basant-db --connection-string="..."` and paste its id below.
+  "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "f9dc3bc001ea4b969b3e0b877b967a68" }],
+
+  "vars": {
+    // Rooms start near Pakistan (Asia-Pacific). Other hints: "eeur", "weur", "enam", "me".
+    "LOCATION_HINT": "apac",
+    // Extra pages allowed to open game connections, comma-separated (the Worker's own address always is).
+    "ALLOWED_ORIGINS": ""
+  },
+  "observability": { "enabled": true }
+}

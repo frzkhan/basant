@@ -110,7 +110,11 @@ async function joinOnline(locationId, token) {
     if (net !== client) return;
     net = null;
     setMode('lobby');
-    lobby.message(reason === 'replaced' ? 'You joined from another tab, so this one left the game.' : 'Lost connection to the server.');
+    lobby.message(
+      reason === 'replaced' ? 'You joined from another tab or location, so this one left the game.'
+        : reason === 'idle' ? 'You were away for a few minutes, so your seat was freed. Join again any time.'
+          : 'Lost connection to the server.',
+    );
   };
   useTheme(client.location.id);
   $('netinfo').textContent = client.location.name;

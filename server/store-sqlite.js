@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { weekStart } from './week.js';
 
 const hashToken = (t) => createHash('sha256').update(t).digest('hex');
 
@@ -94,8 +95,3 @@ export function openSqliteStore(path) {
 }
 
 // Weeks start Monday 00:00 UTC.
-export function weekStart(now = new Date()) {
-  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-  const day = (d.getUTCDay() + 6) % 7; // Monday = 0
-  return d.getTime() - day * 86400000;
-}

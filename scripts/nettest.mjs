@@ -2,8 +2,9 @@
 // and checks joining, snapshots, prediction, round cycling, leaderboards, tab takeover, full rooms and stale input.
 // Run: npm run nettest        (SQLite)
 //      npm run nettest:pg     (real Postgres, in-process via PGlite: same SQL the server runs on Supabase)
-import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+//      npm run nettest:cf     (the Cloudflare Worker + Durable Objects under `wrangler dev`, on PGlite)
+import { spawn, execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { NetClient } from '../src/net/client.js';
@@ -22,7 +23,8 @@ const check = (ok, label, detail = '') => {
 };
 
 // --pg: run a throwaway Postgres (PGlite, real Postgres compiled to WebAssembly) and point the server at it.
-const usePg = process.argv.includes('--pg');
+const useWorker = process.argv.includes('--worker');
+const usePg = useWorker || process.argv.includes('--pg');
 let pgServer = null, pgUrl = '';
 if (usePg) {
   const { PGlite } = await import('@electric-sql/pglite');
@@ -34,17 +36,38 @@ if (usePg) {
   console.log('using Postgres (PGlite)');
 }
 
-const server = spawn(process.execPath, ['server/index.js'], {
-  // DATABASE_URL is always set explicitly so a test never touches a real database from your shell.
-  env: { ...process.env, DATABASE_URL: pgUrl, DATABASE_SSL_CA: '', PORT: String(PORT), DB_PATH: join(dir, 'test.db'), ROUND_SECONDS: '12', RESULTS_SECONDS: '2', COUNTDOWN_SECONDS: '2', QUIET: '1' },
-  stdio: ['ignore', 'inherit', 'inherit'],
-});
+const testVars = { ROUND_SECONDS: '12', RESULTS_SECONDS: '2', COUNTDOWN_SECONDS: '2', QUIET: '1' };
+let server;
+if (useWorker) {
+  if (!existsSync('dist/index.html')) execFileSync('npx', ['vite', 'build'], { stdio: 'ignore' });
+  console.log('using the Cloudflare Worker (wrangler dev)');
+  // The Worker expects the tables to exist (npm run db:setup does this for Supabase).
+  const { SCHEMA } = await import('../server/store-postgres.js');
+  const pg = (await import('pg')).default;
+  const c = new pg.Client({ connectionString: pgUrl });
+  await c.connect();
+  await c.query(SCHEMA);
+  await c.end();
+  // DATABASE_URL is passed explicitly, and wrangler is told not to read .env, so the test never reaches Supabase.
+  const vars = Object.entries({ ...testVars, DATABASE_URL: pgUrl }).flatMap(([k, v]) => ['--var', `${k}:${v}`]);
+  server = spawn(join('node_modules', '.bin', 'wrangler'), ['dev', '--port', String(PORT), '--ip', '127.0.0.1', '--persist-to', join(dir, 'wrangler'), '--log-level', 'error', ...vars], {
+    // The Hyperdrive binding is pointed at the test database too.
+    env: { ...process.env, CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: 'false', WRANGLER_SEND_METRICS: 'false', CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE: pgUrl },
+    stdio: ['ignore', 'ignore', 'inherit'],
+  });
+} else {
+  server = spawn(process.execPath, ['server/index.js'], {
+    // DATABASE_URL is always set explicitly so a test never touches a real database from your shell.
+    env: { ...process.env, ...testVars, DATABASE_URL: pgUrl, DATABASE_SSL_CA: '', PORT: String(PORT), DB_PATH: join(dir, 'test.db') },
+    stdio: ['ignore', 'inherit', 'inherit'],
+  });
+}
 const stop = () => { server.kill(); pgServer?.stop(); rmSync(dir, { recursive: true, force: true }); };
 process.on('exit', stop);
 
 async function waitForServer() {
-  for (let i = 0; i < 50; i++) {
-    try { await fetch(`${HTTP}/api/locations`); return; } catch { await sleep(100); }
+  for (let i = 0; i < 400; i++) {
+    try { if ((await fetch(`${HTTP}/api/health`)).ok) return; } catch { await sleep(100); }
   }
   throw new Error('server did not start');
 }
@@ -77,6 +100,16 @@ await waitForServer();
 const sa = await session('Asha');
 const sb = await session('<img src=x onerror=alert(1)>');
 check(sa.token && sa.id && sa.name === 'Asha', 'session creates a player with a token');
+if (useWorker) {
+  // Prove the Worker is writing to the test database before going any further.
+  const pg = (await import('pg')).default;
+  const c = new pg.Client({ connectionString: pgUrl });
+  await c.connect();
+  const { rows } = await c.query('SELECT name FROM basant.players WHERE id = $1', [sa.id]);
+  await c.end();
+  if (rows[0]?.name !== 'Asha') { console.log('FAIL  the Worker is not using the test database: stopping'); stop(); process.exit(1); }
+  check(true, 'the Worker writes to the test database');
+}
 check(!/[<>=()]/.test(sb.name), 'nicknames are cleaned', JSON.stringify(sb.name));
 const again = await session('Asha K', sa.token);
 check(again.id === sa.id && again.name === 'Asha K', 'same token returns the same player and renames');
@@ -146,6 +179,16 @@ await sleep(400);
 check(closedReason === 'replaced', 'a second tab replaces the first', closedReason);
 check([...A2.roster.values()].filter((p) => p.id === sa.id).length === 1 && A2.roster.size === 6, 'and the player still has exactly one kite', `${A2.roster.size} kites`);
 
+// ---- ...and joining another location leaves the first one ----
+let closed2 = null;
+A2.onClose = (r) => (closed2 = r);
+const A3 = new NetClient({ url: WS, token: sa.token, location: 'karachi' });
+await A3.connect();
+await sleep(600);
+const lahoreNow = (await (await fetch(`${HTTP}/api/locations`)).json()).find((l) => l.id === 'lahore');
+check(closed2 === 'replaced' && lahoreNow.humans === 1, 'joining another location frees the first seat', `${closed2}, lahore ${lahoreNow.humans} humans`);
+A3.close();
+
 // ---- Bad tokens and full rooms ----
 const bad = await new NetClient({ url: WS, token: 'x'.repeat(40), location: 'multan' }).connect().then(() => 'joined', (e) => e.message);
 check(bad === 'auth', 'unknown tokens are refused', bad);
@@ -165,11 +208,11 @@ check(crowd[19].roster.size === 6, 'bots come back when people leave', `${crowd[
 
 // ---- Junk from a hostile client must not take the server down ----
 for (const junk of ['null', '42', '"x"', '{"t":"hello","token":null}', 'x'.repeat(5000)]) {
-  const ws = new WebSocket(WS);
+  const ws = new WebSocket(`${WS}/ws?location=islamabad`);
   await new Promise((r) => { ws.onopen = () => { ws.send(junk); ws.send('null'); setTimeout(r, 100); }; ws.onerror = r; });
   ws.close();
 }
-const raw = new WebSocket(WS);
+const raw = new WebSocket(`${WS}/ws?location=islamabad`);
 await new Promise((r) => (raw.onopen = r));
 raw.send(JSON.stringify({ t: 'hello', token: sb.token, location: 'islamabad' }));
 await sleep(200);

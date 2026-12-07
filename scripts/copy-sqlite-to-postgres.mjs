@@ -2,7 +2,7 @@
 // Run: npm run db:copy-sqlite   (reads DATABASE_URL from .env; SQLite path from DB_PATH or data/basant.db)
 // Safe to re-run: players already there are skipped, and rounds are only copied into an empty table.
 import { DatabaseSync } from 'node:sqlite';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openPostgresStore } from '../server/store-postgres.js';
@@ -16,7 +16,9 @@ const lite = new DatabaseSync(sqlitePath, { readOnly: true });
 const players = lite.prepare('SELECT id, token_hash, name, created_at, last_seen FROM players').all();
 const rounds = lite.prepare('SELECT player_id, location, points, cuts, won, ts FROM rounds ORDER BY id').all();
 
-const store = await openPostgresStore(process.env.DATABASE_URL, { log: console.log });
+const store = await openPostgresStore(process.env.DATABASE_URL, {
+  log: console.log, ca: process.env.DATABASE_SSL_CA ? readFileSync(process.env.DATABASE_SSL_CA, 'utf8') : undefined,
+});
 const db = await store.pool.connect();
 try {
   await db.query('BEGIN');
