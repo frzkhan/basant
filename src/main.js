@@ -100,8 +100,19 @@ function startPractice() {
 
 async function joinOnline(locationId, token) {
   audio.init();
-  const client = new NetClient({ url: wsBase, token, location: locationId, lag });
-  await client.connect(); // throws 'full', 'auth', 'unreachable'...
+  // Chrome's game connection to Cloudflare sometimes fails at the very first step (it never reaches the
+  // server) while the next attempt works, so a connection that couldn't be made is retried a few times.
+  let client;
+  for (let attempt = 0; ; attempt++) {
+    client = new NetClient({ url: wsBase, token, location: locationId, lag });
+    try {
+      await client.connect(); // throws 'full', 'auth', 'unreachable'...
+      break;
+    } catch (err) {
+      if (err.message !== 'unreachable' || attempt >= 11) throw err;
+      await new Promise((r) => setTimeout(r, 300));
+    }
+  }
   net = client;
   localId = client.id;
   hud.setLocal(localId);
