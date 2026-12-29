@@ -12,7 +12,7 @@ const INTERP_DELAY = 0.1; // seconds behind the server that other kites are draw
 const BUFFER_SECONDS = 1;
 const SNAP_ERROR = 12; // metres: beyond this, a correction snaps instead of easing
 const ERROR_DECAY = 12; // 1/s: how fast prediction corrections are eased out
-const SEND_EVERY = 3; // steps per input message: 20 messages/s instead of 60 (Cloudflare bills per message)
+const SEND_EVERY = 3; // steps per input message: 20 messages/s instead of 60
 
 const nowSec = () => performance.now() / 1000;
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -20,8 +20,7 @@ const lerp = (a, b, t) => a + (b - a) * t;
 export class NetClient {
   /**
    * @param {{ url: string, token: string, location: string, lag?: number, WebSocketImpl?: any }} opts
-   *   url: the server's ws:// or wss:// address (the location is added as ?location=, so the Cloudflare
-   *        Worker can route the connection to that location's room).
+   *   url: the server's ws:// or wss:// address (the location is added as ?location=).
    *   lag: extra milliseconds of round-trip delay, for testing how prediction copes with a real network.
    */
   constructor({ url, token, location, lag = 0, WebSocketImpl = globalThis.WebSocket }) {

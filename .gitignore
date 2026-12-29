@@ -7,6 +7,3 @@ data
 *.crt
 .claude/settings.local.json
 .DS_Store
-.dev.vars*
-!.dev.vars.example
-.wrangler

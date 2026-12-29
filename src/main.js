@@ -100,8 +100,7 @@ function startPractice() {
 
 async function joinOnline(locationId, token) {
   audio.init();
-  // Chrome's game connection to Cloudflare sometimes fails at the very first step (it never reaches the
-  // server) while the next attempt works, so a connection that couldn't be made is retried a few times.
+  // A connection that couldn't be made at all is often a passing network problem, so retry it a few times.
   let client;
   for (let attempt = 0; ; attempt++) {
     client = new NetClient({ url: wsBase, token, location: locationId, lag });
@@ -123,8 +122,7 @@ async function joinOnline(locationId, token) {
     setMode('lobby');
     lobby.message(
       reason === 'replaced' ? 'You joined from another tab or location, so this one left the game.'
-        : reason === 'idle' ? 'You were away for a few minutes, so your seat was freed. Join again any time.'
-          : 'Lost connection to the server.',
+        : 'Lost connection to the server.',
     );
   };
   useTheme(client.location.id);

@@ -3,9 +3,6 @@
 // Security: the tables live in their own `basant` schema with row-level security on and no policies,
 // and Supabase's public roles (anon, authenticated) get no access. So Supabase's auto-generated web API
 // can't read or write them; only this server, connecting with the database password, can.
-//
-// Runs both in Node (server/index.js, a connection pool) and in the Cloudflare Worker (worker/, a fresh
-// connection per query, which is how Workers and Hyperdrive expect it). So no node:fs or process.env here.
 import pg from 'pg';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { weekStart } from './week.js';
@@ -64,38 +61,14 @@ export function sslOptions(url, ca) {
 
 /**
  * @param {string} url
- * @param {{ log?: Function, ca?: string, perQuery?: boolean, setupSchema?: boolean, ssl?: any }} opts
- *   perQuery: open a connection for each query and close it after (Cloudflare Workers).
- *   serialize: with perQuery, run one query at a time (a Durable Object: stays under Workers' 6 open connections).
- *   setupSchema: create the tables if they're missing (Node does this at startup; the Worker doesn't).
+ * @param {{ log?: Function, ca?: string }} opts
  */
-export async function openPostgresStore(url, { log = () => {}, ca, perQuery = false, serialize = false, setupSchema = true, ssl } = {}) {
-  ssl ??= sslOptions(url, ca);
-  let pool;
-  if (perQuery) {
-    let chain = Promise.resolve();
-    const run = async (sql, params) => {
-      const client = new pg.Client({ connectionString: url, ssl });
-      let done = false; // closing the connection after the query is normal, not an error
-      client.on('error', (err) => { if (!done) log(`database connection error: ${err.message}`); });
-      await client.connect();
-      try { return await client.query(sql, params); } finally { done = true; client.end().catch(() => {}); }
-    };
-    pool = {
-      query: (sql, params) => {
-        if (!serialize) return run(sql, params);
-        const p = chain.then(() => run(sql, params));
-        chain = p.catch(() => {});
-        return p;
-      },
-      end: async () => {},
-    };
-  } else {
-    pool = new pg.Pool({ connectionString: url, ssl, max: 5, idleTimeoutMillis: 30000 });
-    pool.on('error', (err) => log(`database connection error: ${err.message}`)); // never crash the game
-    if (!ca && ssl) log('database: encrypted, certificate not verified (set DATABASE_SSL_CA to verify)');
-  }
-  if (setupSchema) await pool.query(SCHEMA);
+export async function openPostgresStore(url, { log = () => {}, ca } = {}) {
+  const ssl = sslOptions(url, ca);
+  const pool = new pg.Pool({ connectionString: url, ssl, max: 5, idleTimeoutMillis: 30000 });
+  pool.on('error', (err) => log(`database connection error: ${err.message}`)); // never crash the game
+  if (!ca && ssl) log('database: encrypted, certificate not verified (set DATABASE_SSL_CA to verify)');
+  await pool.query(SCHEMA); // create the tables if they're missing
 
   return {
     kind: 'postgres',

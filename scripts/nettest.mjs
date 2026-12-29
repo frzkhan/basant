@@ -2,9 +2,8 @@
 // and checks joining, snapshots, prediction, round cycling, leaderboards, tab takeover, full rooms and stale input.
 // Run: npm run nettest        (SQLite)
 //      npm run nettest:pg     (real Postgres, in-process via PGlite: same SQL the server runs on Supabase)
-//      npm run nettest:cf     (the Cloudflare Worker + Durable Objects under `wrangler dev`, on PGlite)
-import { spawn, execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, existsSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { NetClient } from '../src/net/client.js';
@@ -23,8 +22,7 @@ const check = (ok, label, detail = '') => {
 };
 
 // --pg: run a throwaway Postgres (PGlite, real Postgres compiled to WebAssembly) and point the server at it.
-const useWorker = process.argv.includes('--worker');
-const usePg = useWorker || process.argv.includes('--pg');
+const usePg = process.argv.includes('--pg');
 let pgServer = null, pgUrl = '';
 if (usePg) {
   const { PGlite } = await import('@electric-sql/pglite');
@@ -37,31 +35,11 @@ if (usePg) {
 }
 
 const testVars = { ROUND_SECONDS: '12', RESULTS_SECONDS: '2', COUNTDOWN_SECONDS: '2', QUIET: '1' };
-let server;
-if (useWorker) {
-  if (!existsSync('dist/index.html')) execFileSync('npx', ['vite', 'build'], { stdio: 'ignore' });
-  console.log('using the Cloudflare Worker (wrangler dev)');
-  // The Worker expects the tables to exist (npm run db:setup does this for Supabase).
-  const { SCHEMA } = await import('../server/store-postgres.js');
-  const pg = (await import('pg')).default;
-  const c = new pg.Client({ connectionString: pgUrl });
-  await c.connect();
-  await c.query(SCHEMA);
-  await c.end();
-  // DATABASE_URL is passed explicitly, and wrangler is told not to read .env, so the test never reaches Supabase.
-  const vars = Object.entries({ ...testVars, DATABASE_URL: pgUrl }).flatMap(([k, v]) => ['--var', `${k}:${v}`]);
-  server = spawn(join('node_modules', '.bin', 'wrangler'), ['dev', '--port', String(PORT), '--ip', '127.0.0.1', '--persist-to', join(dir, 'wrangler'), '--log-level', 'error', ...vars], {
-    // The Hyperdrive binding is pointed at the test database too.
-    env: { ...process.env, CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: 'false', WRANGLER_SEND_METRICS: 'false', CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE: pgUrl },
-    stdio: ['ignore', 'ignore', 'inherit'],
-  });
-} else {
-  server = spawn(process.execPath, ['server/index.js'], {
-    // DATABASE_URL is always set explicitly so a test never touches a real database from your shell.
-    env: { ...process.env, ...testVars, DATABASE_URL: pgUrl, DATABASE_SSL_CA: '', PORT: String(PORT), DB_PATH: join(dir, 'test.db') },
-    stdio: ['ignore', 'inherit', 'inherit'],
-  });
-}
+const server = spawn(process.execPath, ['server/index.js'], {
+  // DATABASE_URL is always set explicitly so a test never touches a real database from your shell.
+  env: { ...process.env, ...testVars, DATABASE_URL: pgUrl, DATABASE_SSL_CA: '', PORT: String(PORT), DB_PATH: join(dir, 'test.db') },
+  stdio: ['ignore', 'inherit', 'inherit'],
+});
 const stop = () => { server.kill(); pgServer?.stop(); rmSync(dir, { recursive: true, force: true }); };
 process.on('exit', stop);
 
@@ -100,16 +78,6 @@ await waitForServer();
 const sa = await session('Asha');
 const sb = await session('<img src=x onerror=alert(1)>');
 check(sa.token && sa.id && sa.name === 'Asha', 'session creates a player with a token');
-if (useWorker) {
-  // Prove the Worker is writing to the test database before going any further.
-  const pg = (await import('pg')).default;
-  const c = new pg.Client({ connectionString: pgUrl });
-  await c.connect();
-  const { rows } = await c.query('SELECT name FROM basant.players WHERE id = $1', [sa.id]);
-  await c.end();
-  if (rows[0]?.name !== 'Asha') { console.log('FAIL  the Worker is not using the test database: stopping'); stop(); process.exit(1); }
-  check(true, 'the Worker writes to the test database');
-}
 check(!/[<>=()]/.test(sb.name), 'nicknames are cleaned', JSON.stringify(sb.name));
 const again = await session('Asha K', sa.token);
 check(again.id === sa.id && again.name === 'Asha K', 'same token returns the same player and renames');
